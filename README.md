@@ -81,7 +81,8 @@ python3 -m http.server 8081 --bind 127.0.0.1 --directory docs
 | `POST /api/v1/users/auth/register/{telegramID}` | Регистрирует пользователя или возвращает сессию существующего. |
 | `POST /api/v1/users/auth/refresh/{telegramID}` | Принимает `{"refresh_token":"..."}` и обновляет сессию. |
 | `GET /api/v1/users/telegram/{telegramID}` | Ищет пользователя по Telegram ID. |
-| `GET /api/v1/question` | Возвращает случайную активную задачу. |
+| `GET /api/v1/question/random` | Возвращает одну случайную активную задачу или `404`, если активных задач нет. |
+| `GET /api/v1/question/questions` | Возвращает массив активных задач с фильтрами по сложности, теме и типу. |
 | `POST /api/v1/question/answer` | Принимает `question_id` и `answer`, возвращает результат проверки. |
 | `GET /api/v1/stats/stats` | Общая статистика. |
 | `GET /api/v1/stats/xp` | Суммарный XP. |
@@ -91,6 +92,8 @@ python3 -m http.server 8081 --bind 127.0.0.1 --directory docs
 | `GET /api/v1/stats/weekly` | Статистика за сегодня и шесть предыдущих дней. Дни без попыток пропускаются. |
 | `GET /api/v1/stats/topics/{topic}` | Статистика по одной теме. |
 | `GET /api/v1/stats/topics` | Статистика по всем темам пользователя. |
+
+В `/api/v1/question/questions` параметры `difficulty`, `topic` и `type` необязательны. Один параметр можно указать несколько раз, например `?difficulty=1&topic=binary_numbers&topic=algorithms&type=radio`. Задача должна подходить под каждый заданный фильтр, а внутри одного фильтра достаточно совпадения с любым значением. Запрос без фильтров возвращает все активные задачи. Если совпадений нет, ответ — `200` с массивом `[]`.
 
 Регистрация и повторная выдача сессии при недействительном refresh-токене пока доверяют Telegram ID из запроса. Этот режим предназначен для локальной разработки. Для публичного запуска нужна проверка личности через Telegram.
 
@@ -115,7 +118,8 @@ session=$(curl -fsS -X POST "$base_url/api/v1/users/auth/register/123")
 access_token=$(jq -er '.access_token' <<< "$session")
 auth="Authorization: Bearer $access_token"
 
-curl -fsS -H "$auth" "$base_url/api/v1/question"
+curl -fsS -H "$auth" "$base_url/api/v1/question/random"
+curl -fsS -H "$auth" "$base_url/api/v1/question/questions?difficulty=1&topic=binary_numbers&type=radio"
 curl -fsS -H "$auth" -H 'Content-Type: application/json' \
     --data '{"question_id":1,"answer":"11"}' "$base_url/api/v1/question/answer"
 curl -fsS -H "$auth" "$base_url/api/v1/stats/topics/binary_numbers"
