@@ -11,6 +11,7 @@ import (
 
 var (
 	ErrInvalidRequestBody    = errors.New("invalid request body")
+	ErrInvalidAnswerFormat   = errors.New("invalid answer format")
 	ErrInvalidQuestionFilter = errors.New("invalid question filter")
 	ErrMultipleJSONValues    = errors.New("request body must contain one JSON object")
 	ErrRequestBodyTooLarge   = errors.New("request body must not exceed 1 MiB")
@@ -37,6 +38,9 @@ func decodeGRPCError(err error) error {
 			mapped = context.DeadlineExceeded
 		case codes.InvalidArgument:
 			mapped = ErrInvalidRequestBody
+			if status.Convert(err).Message() == ErrInvalidAnswerFormat.Error() {
+				mapped = ErrInvalidAnswerFormat
+			}
 		case codes.NotFound:
 			mapped = ErrQuestionNotFound
 		case codes.Unavailable:

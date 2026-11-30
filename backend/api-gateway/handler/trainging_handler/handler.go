@@ -178,6 +178,8 @@ func (h *Handler) handleServiceError(w http.ResponseWriter, r *http.Request, err
 		status, message = http.StatusRequestEntityTooLarge, ErrRequestBodyTooLarge.Error()
 	case errors.Is(err, ErrInvalidRequestBody):
 		status, message = http.StatusBadRequest, ErrInvalidRequestBody.Error()
+	case errors.Is(err, ErrInvalidAnswerFormat):
+		status, message = http.StatusBadRequest, ErrInvalidAnswerFormat.Error()
 	case errors.Is(err, ErrInvalidQuestionFilter):
 		status, message = http.StatusBadRequest, ErrInvalidQuestionFilter.Error()
 	case errors.Is(err, ErrMultipleJSONValues):

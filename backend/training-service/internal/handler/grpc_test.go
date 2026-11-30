@@ -91,10 +91,11 @@ func TestGRPCGetQuestionsByFilterMapsRequestAndReply(t *testing.T) {
 type answerRepositoryForGRPC struct {
 	saved     answer.Answer
 	createdAt time.Time
+	spec      question.AnswerSpec
 }
 
-func (answerRepositoryForGRPC) GetAnswerSpec(context.Context, int) (question.AnswerSpec, error) {
-	return question.AnswerSpec{Type: "radio", CorrectAnswer: json.RawMessage(`"yes"`)}, nil
+func (r *answerRepositoryForGRPC) GetAnswerSpec(context.Context, int) (question.AnswerSpec, error) {
+	return r.spec, nil
 }
 
 func (r *answerRepositoryForGRPC) SaveAnswer(_ context.Context, answer answer.Answer) (answer.Answer, error) {
@@ -108,7 +109,10 @@ func (r *answerRepositoryForGRPC) SaveAnswer(_ context.Context, answer answer.An
 
 func TestGRPCSaveAnswerMapsRequestAndTimestamp(t *testing.T) {
 	createdAt := time.Date(2026, time.November, 14, 12, 30, 45, 123456000, time.UTC)
-	repo := &answerRepositoryForGRPC{createdAt: createdAt}
+	repo := &answerRepositoryForGRPC{
+		createdAt: createdAt,
+		spec:      question.AnswerSpec{Type: "radio", CorrectAnswer: json.RawMessage(`"yes"`)},
+	}
 	srv := NewHandler(nil, answer.NewService(repo, repo))
 	request := &pb.SaveAnswerRequest{UserId: 7, QuestionId: 3, AnswerJson: []byte(`"yes"`)}
 
@@ -122,5 +126,30 @@ func TestGRPCSaveAnswerMapsRequestAndTimestamp(t *testing.T) {
 	}
 	if repo.saved.UserID != 7 || repo.saved.QuestionID != 3 || string(repo.saved.Answer) != `"yes"` {
 		t.Fatalf("saved answer = %+v, want user 7, question 3, answer yes", repo.saved)
+	}
+}
+
+func TestGRPCSaveAnswerMapsFormatErrors(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		correct string
+		actual  string
+		code    codes.Code
+	}{
+		{"submitted number", `"13"`, `13`, codes.InvalidArgument},
+		{"submitted null", `"13"`, `null`, codes.InvalidArgument},
+		{"stored number", `13`, `"13"`, codes.Internal},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &answerRepositoryForGRPC{spec: question.AnswerSpec{Type: "text", CorrectAnswer: json.RawMessage(tt.correct)}}
+			srv := NewHandler(nil, answer.NewService(repo, repo))
+			_, err := srv.SaveAnswer(context.Background(), &pb.SaveAnswerRequest{UserId: 7, QuestionId: 3, AnswerJson: []byte(tt.actual)})
+			if status.Code(err) != tt.code {
+				t.Fatalf("SaveAnswer error = %v, want %v", err, tt.code)
+			}
+			if repo.saved.QuestionID != 0 {
+				t.Fatalf("unexpected saved answer: %+v", repo.saved)
+			}
+		})
 	}
 }

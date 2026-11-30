@@ -8,8 +8,9 @@ import (
 )
 
 var (
-	ErrUnsupportedType     = errors.New("unsupported question type")
-	ErrInvalidAnswerFormat = errors.New("invalid answer format")
+	ErrUnsupportedType            = errors.New("unsupported question type")
+	ErrInvalidAnswerFormat        = errors.New("invalid answer format")
+	errInvalidCorrectAnswerFormat = errors.New("invalid correct answer format")
 )
 
 func Check(
@@ -43,7 +44,7 @@ func checkRadio(
 	var actualValue string
 
 	if err := json.Unmarshal(correct, &correctValue); err != nil {
-		return false, ErrInvalidAnswerFormat
+		return false, errInvalidCorrectAnswerFormat
 	}
 
 	if err := json.Unmarshal(actual, &actualValue); err != nil {
@@ -57,21 +58,18 @@ func checkText(
 	correct json.RawMessage,
 	actual json.RawMessage,
 ) (bool, error) {
-	var correctValue string
-	var actualValue string
+	var correctValue *string
+	var actualValue *string
 
-	if err := json.Unmarshal(correct, &correctValue); err != nil {
+	if err := json.Unmarshal(correct, &correctValue); err != nil || correctValue == nil {
+		return false, errInvalidCorrectAnswerFormat
+	}
+
+	if err := json.Unmarshal(actual, &actualValue); err != nil || actualValue == nil {
 		return false, ErrInvalidAnswerFormat
 	}
 
-	if err := json.Unmarshal(actual, &actualValue); err != nil {
-		return false, ErrInvalidAnswerFormat
-	}
-
-	correctValue = strings.TrimSpace(correctValue)
-	actualValue = strings.TrimSpace(actualValue)
-
-	return correctValue == actualValue, nil
+	return strings.TrimSpace(*correctValue) == strings.TrimSpace(*actualValue), nil
 }
 
 func checkCheckbox(
@@ -82,7 +80,7 @@ func checkCheckbox(
 	var actualValues []string
 
 	if err := json.Unmarshal(correct, &correctValues); err != nil {
-		return false, ErrInvalidAnswerFormat
+		return false, errInvalidCorrectAnswerFormat
 	}
 
 	if err := json.Unmarshal(actual, &actualValues); err != nil {

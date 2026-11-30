@@ -104,6 +104,8 @@ func toGRPCError(err error) error {
 		return status.Error(codes.Canceled, "request canceled")
 	case errors.Is(err, context.DeadlineExceeded):
 		return status.Error(codes.DeadlineExceeded, "request timed out")
+	case errors.Is(err, answer.ErrInvalidAnswerFormat):
+		return status.Error(codes.InvalidArgument, answer.ErrInvalidAnswerFormat.Error())
 	case errors.Is(err, question.ErrQuestionNotFound):
 		return status.Error(codes.NotFound, "question not found")
 	case errors.Is(err, question.ErrDatabaseUnavailable):

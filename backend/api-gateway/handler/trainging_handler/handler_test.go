@@ -183,6 +183,16 @@ func TestSaveAnswerReturnsNotFoundWhenQuestionIsMissing(t *testing.T) {
 	}
 }
 
+func TestSaveAnswerReturnsBadRequestForInvalidAnswerFormat(t *testing.T) {
+	client := testTrainingClient{save: func(context.Context, *trainingpb.SaveAnswerRequest) (*trainingpb.SaveAnswerReply, error) {
+		return nil, status.Error(codes.InvalidArgument, "invalid answer format")
+	}}
+	recorder := serveTrainingRoute(t, client, 77, http.MethodPost, "/api/v1/question/answer", `{"question_id":5,"answer":13}`)
+	if recorder.Code != http.StatusBadRequest || strings.TrimSpace(recorder.Body.String()) != `{"error":"invalid answer format"}` {
+		t.Fatalf("status = %d, body = %s, want 400 with invalid answer format", recorder.Code, recorder.Body.String())
+	}
+}
+
 func serveTrainingRoute(t *testing.T, trainingClient trainingpb.TrainingClient, userID int64, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
