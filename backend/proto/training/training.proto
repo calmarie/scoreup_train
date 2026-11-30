@@ -1,5 +1,4 @@
-//protoc --proto_path=. --go_out=. --go_opt=module=github.com/calmarie/scoreup_train --go-grpc_out=. --go-grpc_opt=module=github.com/calmarie/scoreup_train backend/training-service/training.proto
-
+//protoc --proto_path=. --go_out=. --go_opt=module=github.com/calmarie/scoreup_train --go-grpc_out=. --go-grpc_opt=module=github.com/calmarie/scoreup_train backend/proto/training/training.proto  
 syntax = "proto3";
 
 package training;
@@ -9,15 +8,20 @@ option go_package = "github.com/calmarie/scoreup_train/backend/gen/training;trai
 import "google/protobuf/timestamp.proto";
 
 service Training {
-    rpc GetQuestion(GetQuestionRequest) returns (GetQuestionReply);
+    rpc GetRandomQuestion(GetRandomQuestionRequest) returns (GetQuestionReply);
+    rpc GetQuestionsByFilter(GetQuestionsByFilterRequest) returns (GetQuestionReply);
     rpc SaveAnswer(SaveAnswerRequest) returns (SaveAnswerReply);
 }
 
 //GetQuestion
 
-message GetQuestionRequest {}
+message GetRandomQuestionRequest {}
 
-message GetQuestionReply {
+message GetQuestionsByFilterRequest {
+    QuestionFilter filter = 1;
+}
+
+message Question {
     int32 id = 1;
     string type = 2;
     int32 difficulty = 3;
@@ -33,6 +37,10 @@ message GetQuestionReply {
 }
 
 
+message GetQuestionReply {
+    repeated Question question = 1;
+}
+
 //SaveAnswer
 
 message SaveAnswerRequest {
@@ -47,6 +55,12 @@ message SaveAnswerReply {
     google.protobuf.Timestamp created_at = 3;
     int32 xp = 4;
     bool first_solve = 5;
+}
+
+message QuestionFilter {
+    repeated int32 difficulties = 1;
+    repeated string topics = 2;
+    repeated string types = 3;
 }
 
 

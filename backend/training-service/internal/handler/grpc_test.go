@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -16,15 +17,20 @@ import (
 )
 
 type questionRepositoryForGRPC struct {
-	value question.Question
-	err   error
+	value    question.Question
+	err      error
+	filtered func(question.QuestionFilter) ([]question.Question, error)
 }
 
-func (r questionRepositoryForGRPC) GetQuestion(context.Context) (question.Question, error) {
+func (r questionRepositoryForGRPC) GetRandomQuestion(context.Context) (question.Question, error) {
 	return r.value, r.err
 }
 
-func TestGRPCGetQuestionMapsServiceResult(t *testing.T) {
+func (r questionRepositoryForGRPC) GetQuestionsByFilters(_ context.Context, filter question.QuestionFilter) ([]question.Question, error) {
+	return r.filtered(filter)
+}
+
+func TestGRPCGetRandomQuestionMapsServiceResult(t *testing.T) {
 	skill := "arithmetic"
 	imageURL := "https://example.com/image.png"
 	explanation := "add the numbers"
@@ -35,26 +41,50 @@ func TestGRPCGetQuestionMapsServiceResult(t *testing.T) {
 	}}
 	srv := NewHandler(question.NewService(repo), nil)
 
-	got, err := srv.GetQuestion(context.Background(), &pb.GetQuestionRequest{})
+	got, err := srv.GetRandomQuestion(context.Background(), &pb.GetRandomQuestionRequest{})
 	if err != nil {
-		t.Fatalf("GetQuestion: %v", err)
+		t.Fatalf("GetRandomQuestion: %v", err)
 	}
-	want := &pb.GetQuestionReply{
+	want := &pb.GetQuestionReply{Question: []*pb.Question{{
 		Id: 12, Type: "radio", Difficulty: 3, Topic: "math", Skill: &skill,
 		Text: "2 + 2?", ImageUrl: &imageURL, Options: []byte(`["3","4"]`),
 		Explanation: &explanation, Data: []byte(`{"source":"test"}`), IsActive: true, Xp: 75,
-	}
+	}}}
 	if !proto.Equal(got, want) {
-		t.Fatalf("GetQuestion() = %v, want %v", got, want)
+		t.Fatalf("GetRandomQuestion() = %v, want %v", got, want)
 	}
 }
 
-func TestGRPCGetQuestionMapsNotFound(t *testing.T) {
+func TestGRPCGetRandomQuestionMapsNotFound(t *testing.T) {
 	srv := NewHandler(question.NewService(questionRepositoryForGRPC{err: question.ErrQuestionNotFound}), nil)
 
-	_, err := srv.GetQuestion(context.Background(), &pb.GetQuestionRequest{})
+	_, err := srv.GetRandomQuestion(context.Background(), &pb.GetRandomQuestionRequest{})
 	if status.Code(err) != codes.NotFound {
-		t.Fatalf("GetQuestion() code = %v, want %v", status.Code(err), codes.NotFound)
+		t.Fatalf("GetRandomQuestion() code = %v, want %v", status.Code(err), codes.NotFound)
+	}
+}
+
+func TestGRPCGetQuestionsByFilterMapsRequestAndReply(t *testing.T) {
+	wantFilter := question.QuestionFilter{
+		Difficulties: []int32{2, 5}, Topics: []string{"Go", "SQL"}, Types: []string{"radio", "text"},
+	}
+	repo := questionRepositoryForGRPC{filtered: func(filter question.QuestionFilter) ([]question.Question, error) {
+		if !reflect.DeepEqual(filter, wantFilter) {
+			t.Fatalf("filter = %+v, want %+v", filter, wantFilter)
+		}
+		return []question.Question{{ID: 5, XP: 50}, {ID: 9, XP: 100}}, nil
+	}}
+	srv := NewHandler(question.NewService(repo), nil)
+	request := &pb.GetQuestionsByFilterRequest{Filter: &pb.QuestionFilter{
+		Difficulties: []int32{2, 5}, Topics: []string{"Go", "SQL"}, Types: []string{"radio", "text"},
+	}}
+	got, err := srv.GetQuestionsByFilter(context.Background(), request)
+	if err != nil {
+		t.Fatalf("GetQuestionsByFilter: %v", err)
+	}
+	want := &pb.GetQuestionReply{Question: []*pb.Question{{Id: 5, Xp: 50}, {Id: 9, Xp: 100}}}
+	if !proto.Equal(got, want) {
+		t.Fatalf("GetQuestionsByFilter() = %v, want %v", got, want)
 	}
 }
 

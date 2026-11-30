@@ -3,16 +3,22 @@ package question
 import "encoding/json"
 
 type Question struct {
-	ID          int
-	Type        string
-	Difficulty  int
-	Topic       string
-	Skill       *string
-	Text        string
-	ImageURL    *string
-	Options     json.RawMessage
-	Explanation *string
-	Data        json.RawMessage
-	IsActive    bool
-	XP          int
+	ID          int             `db:"id"`
+	Type        string          `db:"type"`
+	Difficulty  int             `db:"difficulty"`
+	Topic       string          `db:"topic"`
+	Skill       *string         `db:"skill"`
+	Text        string          `db:"text"`
+	ImageURL    *string         `db:"image_url"`
+	Options     json.RawMessage `db:"options"`
+	Explanation *string         `db:"explanation"`
+	Data        json.RawMessage `db:"data"`
+	IsActive    bool            `db:"is_active"`
+	XP          int             `db:"xp"`
+}
+
+type QuestionFilter struct {
+	Difficulties []int32
+	Topics       []string
+	Types        []string
 }

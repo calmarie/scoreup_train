@@ -38,7 +38,6 @@ func newRouter(
 
 	auth := middleware.New(verifier)
 	protected := auth.AuthMiddleware(protectedMux)
-	mux.Handle("/api/v1/question", protected)
 	mux.Handle("/api/v1/question/", protected)
 	mux.Handle("/api/v1/stats/", protected)
 

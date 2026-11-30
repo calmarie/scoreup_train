@@ -22,17 +22,41 @@ func NewHandler(questions *question.Service, answers *answer.Service) *Handler {
 	return &Handler{questions: questions, answers: answers}
 }
 
-func (s *Handler) GetQuestion(
+func (s *Handler) GetRandomQuestion(
 	ctx context.Context,
-	req *pb.GetQuestionRequest,
+	_ *pb.GetRandomQuestionRequest,
 ) (*pb.GetQuestionReply, error) {
-
-	q, err := s.questions.GetQuestion(ctx)
+	q, err := s.questions.GetRandomQuestion(ctx)
 	if err != nil {
 		return nil, toGRPCError(err)
 	}
 
-	return &pb.GetQuestionReply{
+	return &pb.GetQuestionReply{Question: []*pb.Question{questionToProto(q)}}, nil
+}
+
+func (s *Handler) GetQuestionsByFilter(
+	ctx context.Context,
+	req *pb.GetQuestionsByFilterRequest,
+) (*pb.GetQuestionReply, error) {
+	filter := req.GetFilter()
+	questions, err := s.questions.GetQuestionsByFilters(ctx, question.QuestionFilter{
+		Difficulties: filter.GetDifficulties(),
+		Topics:       filter.GetTopics(),
+		Types:        filter.GetTypes(),
+	})
+	if err != nil {
+		return nil, toGRPCError(err)
+	}
+
+	reply := &pb.GetQuestionReply{Question: make([]*pb.Question, 0, len(questions))}
+	for _, q := range questions {
+		reply.Question = append(reply.Question, questionToProto(q))
+	}
+	return reply, nil
+}
+
+func questionToProto(q question.Question) *pb.Question {
+	return &pb.Question{
 		Id:          int32(q.ID),
 		Type:        q.Type,
 		Difficulty:  int32(q.Difficulty),
@@ -45,7 +69,7 @@ func (s *Handler) GetQuestion(
 		Data:        q.Data,
 		IsActive:    q.IsActive,
 		Xp:          int32(q.XP),
-	}, nil
+	}
 }
 
 // SaveAnswer returns the question's configured XP even for incorrect or repeated answers.

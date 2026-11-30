@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strconv"
 
 	trainingpb "github.com/calmarie/scoreup_train/backend/gen/training"
 )
@@ -24,31 +26,71 @@ func NewHandler(trainingClient trainingpb.TrainingClient, logger *slog.Logger) *
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/question", h.getQuestion)
+	mux.HandleFunc("GET /api/v1/question/random", h.getRandomQuestion)
+	mux.HandleFunc("GET /api/v1/question/questions", h.getQuestionsByFilter)
 	mux.HandleFunc("POST /api/v1/question/answer", h.saveAnswer)
 }
 
-func (h *Handler) getQuestion(w http.ResponseWriter, r *http.Request) {
-	reply, err := h.trainingClient.GetQuestion(r.Context(), &trainingpb.GetQuestionRequest{})
+func (h *Handler) getRandomQuestion(w http.ResponseWriter, r *http.Request) {
+	reply, err := h.trainingClient.GetRandomQuestion(r.Context(), &trainingpb.GetRandomQuestionRequest{})
 	if err != nil {
 		h.handleServiceError(w, r, decodeGRPCError(err), ErrGetQuestion)
 		return
 	}
 
-	question := Question{
-		ID:          int(reply.Id),
-		Type:        reply.Type,
-		Difficulty:  int(reply.Difficulty),
-		Topic:       reply.Topic,
-		Skill:       reply.Skill,
-		Text:        reply.Text,
-		ImageURL:    reply.ImageUrl,
-		Options:     reply.Options,
-		Explanation: reply.Explanation,
-		Data:        reply.Data,
-		IsActive:    reply.IsActive,
+	questions := reply.GetQuestion()
+	if len(questions) == 0 {
+		h.handleServiceError(w, r, ErrQuestionNotFound, ErrGetQuestion)
+		return
 	}
-	h.writeJSON(w, http.StatusOK, question)
+	h.writeJSON(w, http.StatusOK, questionFromProto(questions[0]))
+}
+
+func (h *Handler) getQuestionsByFilter(w http.ResponseWriter, r *http.Request) {
+	params, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		h.handleServiceError(w, r, ErrInvalidQuestionFilter, ErrGetQuestion)
+		return
+	}
+	filter := &trainingpb.QuestionFilter{
+		Topics: params["topic"],
+		Types:  params["type"],
+	}
+	for _, value := range params["difficulty"] {
+		difficulty, err := strconv.ParseInt(value, 10, 32)
+		if err != nil {
+			h.handleServiceError(w, r, ErrInvalidQuestionFilter, ErrGetQuestion)
+			return
+		}
+		filter.Difficulties = append(filter.Difficulties, int32(difficulty))
+	}
+
+	reply, err := h.trainingClient.GetQuestionsByFilter(r.Context(), &trainingpb.GetQuestionsByFilterRequest{Filter: filter})
+	if err != nil {
+		h.handleServiceError(w, r, decodeGRPCError(err), ErrGetQuestion)
+		return
+	}
+	questions := make([]Question, 0, len(reply.GetQuestion()))
+	for _, q := range reply.GetQuestion() {
+		questions = append(questions, questionFromProto(q))
+	}
+	h.writeJSON(w, http.StatusOK, questions)
+}
+
+func questionFromProto(q *trainingpb.Question) Question {
+	return Question{
+		ID:          int(q.Id),
+		Type:        q.Type,
+		Difficulty:  int(q.Difficulty),
+		Topic:       q.Topic,
+		Skill:       q.Skill,
+		Text:        q.Text,
+		ImageURL:    q.ImageUrl,
+		Options:     q.Options,
+		Explanation: q.Explanation,
+		Data:        q.Data,
+		IsActive:    q.IsActive,
+	}
 }
 
 func (h *Handler) saveAnswer(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +178,8 @@ func (h *Handler) handleServiceError(w http.ResponseWriter, r *http.Request, err
 		status, message = http.StatusRequestEntityTooLarge, ErrRequestBodyTooLarge.Error()
 	case errors.Is(err, ErrInvalidRequestBody):
 		status, message = http.StatusBadRequest, ErrInvalidRequestBody.Error()
+	case errors.Is(err, ErrInvalidQuestionFilter):
+		status, message = http.StatusBadRequest, ErrInvalidQuestionFilter.Error()
 	case errors.Is(err, ErrMultipleJSONValues):
 		status, message = http.StatusBadRequest, ErrMultipleJSONValues.Error()
 	case errors.Is(err, ErrInvalidQuestionID):

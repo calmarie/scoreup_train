@@ -10,15 +10,16 @@ import (
 )
 
 var (
-	ErrInvalidRequestBody  = errors.New("invalid request body")
-	ErrMultipleJSONValues  = errors.New("request body must contain one JSON object")
-	ErrRequestBodyTooLarge = errors.New("request body must not exceed 1 MiB")
-	ErrInvalidQuestionID   = errors.New("invalid question id")
-	ErrAnswerRequired      = errors.New("answer is required")
-	ErrQuestionNotFound    = errors.New("question not found")
-	ErrServiceUnavailable  = errors.New("service unavailable")
-	ErrGetQuestion         = errors.New("get question error")
-	ErrSaveAnswer          = errors.New("save answer error")
+	ErrInvalidRequestBody    = errors.New("invalid request body")
+	ErrInvalidQuestionFilter = errors.New("invalid question filter")
+	ErrMultipleJSONValues    = errors.New("request body must contain one JSON object")
+	ErrRequestBodyTooLarge   = errors.New("request body must not exceed 1 MiB")
+	ErrInvalidQuestionID     = errors.New("invalid question id")
+	ErrAnswerRequired        = errors.New("answer is required")
+	ErrQuestionNotFound      = errors.New("question not found")
+	ErrServiceUnavailable    = errors.New("service unavailable")
+	ErrGetQuestion           = errors.New("get question error")
+	ErrSaveAnswer            = errors.New("save answer error")
 )
 
 func decodeGRPCError(err error) error {

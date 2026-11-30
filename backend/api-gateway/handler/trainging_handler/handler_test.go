@@ -15,31 +15,36 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type testTrainingClient struct {
-	trainingpb.TrainingClient
-	get  func(context.Context, *trainingpb.GetQuestionRequest) (*trainingpb.GetQuestionReply, error)
-	save func(context.Context, *trainingpb.SaveAnswerRequest) (*trainingpb.SaveAnswerReply, error)
+	random   func(context.Context, *trainingpb.GetRandomQuestionRequest) (*trainingpb.GetQuestionReply, error)
+	filtered func(context.Context, *trainingpb.GetQuestionsByFilterRequest) (*trainingpb.GetQuestionReply, error)
+	save     func(context.Context, *trainingpb.SaveAnswerRequest) (*trainingpb.SaveAnswerReply, error)
 }
 
-func (c testTrainingClient) GetQuestion(ctx context.Context, req *trainingpb.GetQuestionRequest, _ ...grpc.CallOption) (*trainingpb.GetQuestionReply, error) {
-	return c.get(ctx, req)
+func (c testTrainingClient) GetRandomQuestion(ctx context.Context, req *trainingpb.GetRandomQuestionRequest, _ ...grpc.CallOption) (*trainingpb.GetQuestionReply, error) {
+	return c.random(ctx, req)
+}
+
+func (c testTrainingClient) GetQuestionsByFilter(ctx context.Context, req *trainingpb.GetQuestionsByFilterRequest, _ ...grpc.CallOption) (*trainingpb.GetQuestionReply, error) {
+	return c.filtered(ctx, req)
 }
 
 func (c testTrainingClient) SaveAnswer(ctx context.Context, req *trainingpb.SaveAnswerRequest, _ ...grpc.CallOption) (*trainingpb.SaveAnswerReply, error) {
 	return c.save(ctx, req)
 }
 
-func TestGetQuestionReturnsQuestionJSON(t *testing.T) {
-	client := testTrainingClient{get: func(context.Context, *trainingpb.GetQuestionRequest) (*trainingpb.GetQuestionReply, error) {
-		return &trainingpb.GetQuestionReply{
+func TestGetRandomQuestionReturnsQuestionJSON(t *testing.T) {
+	client := testTrainingClient{random: func(context.Context, *trainingpb.GetRandomQuestionRequest) (*trainingpb.GetQuestionReply, error) {
+		return &trainingpb.GetQuestionReply{Question: []*trainingpb.Question{{
 			Id: 5, Type: "radio", Difficulty: 2, Topic: "Go", Text: "Pick one",
 			Options: []byte(`["a","b"]`), Data: []byte(`{"hint":true}`), IsActive: true,
-		}, nil
+		}}}, nil
 	}}
-	recorder := serveTrainingRoute(t, client, 0, http.MethodGet, "/api/v1/question", "")
+	recorder := serveTrainingRoute(t, client, 0, http.MethodGet, "/api/v1/question/random", "")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -55,7 +60,7 @@ func TestGetQuestionReturnsQuestionJSON(t *testing.T) {
 	}
 }
 
-func TestGetQuestionMapsGRPCErrors(t *testing.T) {
+func TestGetRandomQuestionMapsGRPCErrors(t *testing.T) {
 	for _, tt := range []struct {
 		code codes.Code
 		want int
@@ -65,10 +70,10 @@ func TestGetQuestionMapsGRPCErrors(t *testing.T) {
 		{codes.Internal, http.StatusInternalServerError},
 	} {
 		t.Run(tt.code.String(), func(t *testing.T) {
-			client := testTrainingClient{get: func(context.Context, *trainingpb.GetQuestionRequest) (*trainingpb.GetQuestionReply, error) {
+			client := testTrainingClient{random: func(context.Context, *trainingpb.GetRandomQuestionRequest) (*trainingpb.GetQuestionReply, error) {
 				return nil, status.Error(tt.code, "private upstream detail")
 			}}
-			recorder := serveTrainingRoute(t, client, 0, http.MethodGet, "/api/v1/question", "")
+			recorder := serveTrainingRoute(t, client, 0, http.MethodGet, "/api/v1/question/random", "")
 			if recorder.Code != tt.want {
 				t.Errorf("status = %d, want %d", recorder.Code, tt.want)
 			}
@@ -76,6 +81,50 @@ func TestGetQuestionMapsGRPCErrors(t *testing.T) {
 				t.Errorf("upstream detail leaked: %s", recorder.Body.String())
 			}
 		})
+	}
+}
+
+func TestGetQuestionsByFilterForwardsFiltersAndReturnsQuestions(t *testing.T) {
+	wantFilter := &trainingpb.QuestionFilter{
+		Difficulties: []int32{2, 5}, Topics: []string{"Go", "SQL"}, Types: []string{"radio", "text"},
+	}
+	client := testTrainingClient{filtered: func(_ context.Context, req *trainingpb.GetQuestionsByFilterRequest) (*trainingpb.GetQuestionReply, error) {
+		if !proto.Equal(req.GetFilter(), wantFilter) {
+			t.Fatalf("filter = %v, want %v", req.GetFilter(), wantFilter)
+		}
+		return &trainingpb.GetQuestionReply{Question: []*trainingpb.Question{
+			{Id: 5, Options: []byte(`["a","b"]`)},
+			{Id: 9},
+		}}, nil
+	}}
+	recorder := serveTrainingRoute(t, client, 0, http.MethodGet,
+		"/api/v1/question/questions?difficulty=2&difficulty=5&topic=Go&topic=SQL&type=radio&type=text", "")
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s, want 200", recorder.Code, recorder.Body.String())
+	}
+	var questions []Question
+	if err := json.Unmarshal(recorder.Body.Bytes(), &questions); err != nil {
+		t.Fatal(err)
+	}
+	if len(questions) != 2 || questions[0].ID != 5 || questions[1].ID != 9 || string(questions[0].Options) != `["a","b"]` {
+		t.Fatalf("questions = %+v, want questions 5 and 9", questions)
+	}
+}
+
+func TestGetQuestionsByFilterReturnsEmptyArray(t *testing.T) {
+	client := testTrainingClient{filtered: func(context.Context, *trainingpb.GetQuestionsByFilterRequest) (*trainingpb.GetQuestionReply, error) {
+		return &trainingpb.GetQuestionReply{}, nil
+	}}
+	recorder := serveTrainingRoute(t, client, 0, http.MethodGet, "/api/v1/question/questions?topic=Go", "")
+	if recorder.Code != http.StatusOK || strings.TrimSpace(recorder.Body.String()) != "[]" {
+		t.Fatalf("status = %d, body = %s, want 200 and []", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestGetQuestionsByFilterRejectsInvalidDifficulty(t *testing.T) {
+	recorder := serveTrainingRoute(t, testTrainingClient{}, 0, http.MethodGet, "/api/v1/question/questions?difficulty=bad", "")
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s, want 400", recorder.Code, recorder.Body.String())
 	}
 }
 

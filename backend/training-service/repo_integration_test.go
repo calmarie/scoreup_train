@@ -16,7 +16,7 @@ import (
 	"github.com/joho/godotenv"
 )
 
-func TestRepository_GetQuestion_Success(t *testing.T) {
+func TestRepository_GetRandomQuestion_Success(t *testing.T) {
 	ctx := context.Background()
 	db := newTestDB(t, ctx)
 	repo := question.NewRepository(db)
@@ -44,11 +44,9 @@ func TestRepository_GetQuestion_Success(t *testing.T) {
 		t.Fatalf("insert test data: %v", err)
 	}
 
-	//call getQuestion
-
-	question, err := repo.GetQuestion(ctx)
+	question, err := repo.GetRandomQuestion(ctx)
 	if err != nil {
-		t.Fatalf("call GetQuestion: %v", err)
+		t.Fatalf("call GetRandomQuestion: %v", err)
 	}
 
 	if question.ID != 1 {
@@ -115,17 +113,42 @@ func TestRepository_GetQuestion_Success(t *testing.T) {
 	}
 }
 
-func TestRepository_GetQuestion_NotFound(t *testing.T) {
+func TestRepository_GetRandomQuestion_NotFound(t *testing.T) {
 	ctx := context.Background()
 	repo := question.NewRepository(newTestDB(t, ctx))
 
-	//call getQuestion
-
-	_, err := repo.GetQuestion(ctx)
+	_, err := repo.GetRandomQuestion(ctx)
 	if !errors.Is(err, question.ErrQuestionNotFound) {
 		t.Fatalf("expected ErrQuestionNotFound, got %v", err)
 	}
 
+}
+
+func TestRepository_GetQuestionsByFilters(t *testing.T) {
+	ctx := context.Background()
+	db := newTestDB(t, ctx)
+	repo := question.NewRepository(db)
+	_, err := db.Exec(ctx, `
+		INSERT INTO questions (type, difficulty, topic, text, correct_answer, is_active)
+		VALUES
+			('radio', 2, 'Go', 'match', '1', TRUE),
+			('radio', 4, 'Go', 'wrong difficulty', '1', TRUE),
+			('radio', 2, 'Python', 'wrong topic', '1', TRUE),
+			('text', 2, 'Go', 'wrong type', '1', TRUE),
+			('radio', 2, 'Go', 'inactive', '1', FALSE)
+	`)
+	if err != nil {
+		t.Fatalf("insert test data: %v", err)
+	}
+	questions, err := repo.GetQuestionsByFilters(ctx, question.QuestionFilter{
+		Difficulties: []int32{2}, Topics: []string{"SQL", "Go"}, Types: []string{"radio"},
+	})
+	if err != nil {
+		t.Fatalf("GetQuestionsByFilters: %v", err)
+	}
+	if len(questions) != 1 || questions[0].Text != "match" {
+		t.Fatalf("questions = %+v, want one matching active question", questions)
+	}
 }
 
 func newTestDB(t *testing.T, ctx context.Context) *pgxpool.Pool {
