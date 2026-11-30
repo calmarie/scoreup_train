@@ -93,8 +93,8 @@ type answerRepositoryForGRPC struct {
 	createdAt time.Time
 }
 
-func (answerRepositoryForGRPC) GetCorrectAnswer(context.Context, int) (json.RawMessage, error) {
-	return json.RawMessage(`"yes"`), nil
+func (answerRepositoryForGRPC) GetAnswerSpec(context.Context, int) (question.AnswerSpec, error) {
+	return question.AnswerSpec{Type: "radio", CorrectAnswer: json.RawMessage(`"yes"`)}, nil
 }
 
 func (r *answerRepositoryForGRPC) SaveAnswer(_ context.Context, answer answer.Answer) (answer.Answer, error) {

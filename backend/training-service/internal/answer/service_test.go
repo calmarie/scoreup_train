@@ -4,14 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+
+	"github.com/calmarie/scoreup_train/backend/training-service/internal/question"
 )
 
 type answerRepository struct {
 	saved Answer
 }
 
-func (*answerRepository) GetCorrectAnswer(context.Context, int) (json.RawMessage, error) {
-	return json.RawMessage(`"yes"`), nil
+func (*answerRepository) GetAnswerSpec(context.Context, int) (question.AnswerSpec, error) {
+	return question.AnswerSpec{Type: "radio", CorrectAnswer: json.RawMessage(`"yes"`)}, nil
 }
 
 func (r *answerRepository) SaveAnswer(_ context.Context, answer Answer) (Answer, error) {

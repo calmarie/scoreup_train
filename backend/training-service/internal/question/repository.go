@@ -2,7 +2,6 @@ package question
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -121,17 +120,17 @@ func questionQueryError(operation string, err error) error {
 	return fmt.Errorf("%s: %w", operation, err)
 }
 
-func (r *Repository) GetCorrectAnswer(ctx context.Context, questionID int) (json.RawMessage, error) {
-	const query = `SELECT correct_answer FROM questions WHERE id = $1`
+func (r *Repository) GetAnswerSpec(ctx context.Context, questionID int) (AnswerSpec, error) {
+	const query = `SELECT type, correct_answer FROM questions WHERE id = $1`
 
-	var correctAnswer json.RawMessage
-	if err := r.db.QueryRow(ctx, query, questionID).Scan(&correctAnswer); err != nil {
+	var spec AnswerSpec
+	if err := r.db.QueryRow(ctx, query, questionID).Scan(&spec.Type, &spec.CorrectAnswer); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrQuestionNotFound
+			return AnswerSpec{}, ErrQuestionNotFound
 		}
-		return nil, fmt.Errorf("get correct answer: %w", err)
+		return AnswerSpec{}, fmt.Errorf("get answer spec: %w", err)
 	}
-	return correctAnswer, nil
+	return spec, nil
 }
 
 func postgresUnavailable(code string) bool {

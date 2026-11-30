@@ -193,7 +193,7 @@ func newTestDB(t *testing.T, ctx context.Context) *pgxpool.Pool {
 	return db
 }
 
-func TestGetCorrectAnswer_Success(t *testing.T) {
+func TestGetAnswerSpec_Success(t *testing.T) {
 	ctx := context.Background()
 	db := newTestDB(t, ctx)
 	repo := question.NewRepository(db)
@@ -219,28 +219,30 @@ func TestGetCorrectAnswer_Success(t *testing.T) {
 		t.Fatalf("insert test data: %v", err)
 	}
 
-	res, err := repo.GetCorrectAnswer(ctx, 1)
-
+	spec, err := repo.GetAnswerSpec(ctx, 1)
 	if err != nil {
-		t.Fatalf("GetCorrectAnswer: %v", err)
+		t.Fatalf("GetAnswerSpec: %v", err)
+	}
+	if spec.Type != "radio" {
+		t.Fatalf("question type = %q, want radio", spec.Type)
 	}
 
 	var got int
-	if err := json.Unmarshal(res, &got); err != nil {
+	if err := json.Unmarshal(spec.CorrectAnswer, &got); err != nil {
 		t.Fatalf("decode correct answer: %v", err)
 	}
 
 	if got != 1 {
-		t.Fatalf("got %v, want %v", res, 1)
+		t.Fatalf("correct answer = %d, want 1", got)
 	}
 
 }
 
-func TestGetCorrectAnswer_NotFound(t *testing.T) {
+func TestGetAnswerSpec_NotFound(t *testing.T) {
 	ctx := context.Background()
 	repo := question.NewRepository(newTestDB(t, ctx))
 
-	_, err := repo.GetCorrectAnswer(ctx, 999999)
+	_, err := repo.GetAnswerSpec(ctx, 999999)
 	if !errors.Is(err, question.ErrQuestionNotFound) {
 		t.Fatalf("error = %v, want ErrQuestionNotFound", err)
 	}

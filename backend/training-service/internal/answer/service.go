@@ -1,39 +1,41 @@
 package answer
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+
+	"github.com/calmarie/scoreup_train/backend/training-service/internal/question"
 )
 
-type correctAnswerReader interface {
-	GetCorrectAnswer(ctx context.Context, questionID int) (json.RawMessage, error)
+type answerSpecReader interface {
+	GetAnswerSpec(ctx context.Context, questionID int) (question.AnswerSpec, error)
 }
 
 type Service struct {
 	repository AnswerRepository
-	questions  correctAnswerReader
+	questions  answerSpecReader
 }
 
-func NewService(repository AnswerRepository, questions correctAnswerReader) *Service {
+func NewService(repository AnswerRepository, questions answerSpecReader) *Service {
 	return &Service{repository: repository, questions: questions}
 }
 
 func (s *Service) SaveAnswer(ctx context.Context, userAns SubmitAnswerRequest) (Answer, error) {
-	correctAns, err := s.questions.GetCorrectAnswer(ctx, userAns.QuestionID)
+	spec, err := s.questions.GetAnswerSpec(ctx, userAns.QuestionID)
+	if err != nil {
+		return Answer{}, err
+	}
+
+	flag, err := Check(spec.Type, spec.CorrectAnswer, userAns.Answer)
 
 	if err != nil {
 		return Answer{}, err
 	}
 
-	// (hardcoded) Byte equality makes JSON formatting and array order part of answer matching.
-	isCorrect := bytes.Equal(correctAns, userAns.Answer)
-
 	res := Answer{
 		UserID:     userAns.UserID,
 		QuestionID: userAns.QuestionID,
 		Answer:     userAns.Answer,
-		IsCorrect:  isCorrect,
+		IsCorrect:  flag,
 	}
 
 	return s.repository.SaveAnswer(ctx, res)

@@ -17,6 +17,11 @@ type Question struct {
 	XP          int             `db:"xp"`
 }
 
+type AnswerSpec struct {
+	Type          string
+	CorrectAnswer json.RawMessage
+}
+
 type QuestionFilter struct {
 	Difficulties []int32
 	Topics       []string
