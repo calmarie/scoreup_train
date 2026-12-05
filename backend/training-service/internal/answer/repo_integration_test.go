@@ -101,7 +101,7 @@ func newTestDB(t *testing.T) *pgxpool.Pool {
 
 	databaseURL := os.Getenv("TRAINING_TEST_DATABASE_URL")
 	if databaseURL == "" {
-		t.Skip("set TRAINING_TEST_DATABASE_URL to run the PostgreSQL test")
+		t.Fatal("set TRAINING_TEST_DATABASE_URL to run the PostgreSQL test")
 	}
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
