@@ -1,3 +1,5 @@
+//go:build integration
+
 package stats
 
 import (
@@ -11,35 +13,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func TestSave(t *testing.T) {
-	url := os.Getenv("STATS_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("set STATS_TEST_DATABASE_URL to run the PostgreSQL test")
-	}
+func TestRepository_SaveAndReadStats(t *testing.T) {
 	ctx := t.Context()
-	cfg, err := pgxpool.ParseConfig(url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.MaxConns = 1
-	db, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	// Keep the migrated tables in this connection's temporary schema.
-	if _, err := db.Exec(ctx, "CREATE TEMP TABLE init_session (); SET search_path TO pg_temp"); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"000001_init_schema", "000002_user_streaks"} {
-		sql, err := os.ReadFile("../../postgres/migrations/" + name + ".up.sql")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(ctx, string(sql)); err != nil {
-			t.Fatal(err)
-		}
-	}
+	db := newTestDB(t)
+	service := NewService(NewRepository(db))
+
 	start := time.Date(2026, 1, 1, 23, 30, 0, 0, time.UTC)
 	events := []QuestionAttemptEvent{
 		{AnswerID: 1, UserID: 7, OccurredAt: start, IsCorrect: true, FirstSolve: true, XP: 20},
@@ -48,7 +26,6 @@ func TestSave(t *testing.T) {
 		{AnswerID: 4, UserID: 7, OccurredAt: start.Add(72 * time.Hour)},
 		{AnswerID: 5, UserID: 7, OccurredAt: start.Add(72 * time.Hour), IsCorrect: true},
 	}
-	service := NewService(NewRepository(db))
 	for _, event := range events {
 		if saved, err := service.Save(ctx, event); err != nil || !saved {
 			t.Fatalf("save answer %d: saved=%t, err=%v", event.AnswerID, saved, err)
@@ -87,4 +64,42 @@ func TestSave(t *testing.T) {
 	if _, err := service.GetStats(ctx, 8); !errors.Is(err, pgx.ErrNoRows) {
 		t.Errorf("stats for missing user: %v, want ErrNoRows", err)
 	}
+}
+
+func newTestDB(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	ctx := t.Context()
+
+	databaseURL := os.Getenv("STATS_TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("set STATS_TEST_DATABASE_URL to run the PostgreSQL test")
+	}
+	cfg, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		t.Fatalf("parse postgres configuration: %v", err)
+	}
+	cfg.MaxConns = 1
+	db, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatalf("create postgres pool: %v", err)
+	}
+	t.Cleanup(db.Close)
+
+	// Keep the migrated tables in this connection's temporary schema.
+	if _, err := db.Exec(ctx, "CREATE TEMP TABLE init_session (); SET search_path TO pg_temp"); err != nil {
+		t.Fatalf("initialize temporary schema: %v", err)
+	}
+	for _, name := range []string{
+		"000001_init_schema",
+		"000002_user_streaks",
+	} {
+		sql, err := os.ReadFile("../../postgres/migrations/" + name + ".up.sql")
+		if err != nil {
+			t.Fatalf("read migration %s: %v", name, err)
+		}
+		if _, err := db.Exec(ctx, string(sql)); err != nil {
+			t.Fatalf("apply migration %s: %v", name, err)
+		}
+	}
+	return db
 }

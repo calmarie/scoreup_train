@@ -1,21 +1,21 @@
+//go:build integration
+
 package users
 
 import (
 	"context"
 	"errors"
 	"os"
-	"strings"
 	"testing"
 
-	"github.com/calmarie/scoreup_train/backend/user-service/postgres"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/joho/godotenv"
 )
 
-func TestRepository_CreateUser_Success(t *testing.T) {
-	ctx := context.Background()
-	db := newTestUserPool(t, ctx)
+func TestRepository_CreateUser(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
 	repo := NewRepository(db)
+
 	for id := int64(1); id <= 2; id++ {
 		telegramID := 100000 + id
 		user, err := repo.CreateUser(ctx, telegramID)
@@ -52,8 +52,9 @@ func TestRepository_CreateUser_Success(t *testing.T) {
 }
 
 func TestRepository_GetUserByTelegramID(t *testing.T) {
-	ctx := context.Background()
-	db := newTestUserPool(t, ctx)
+	ctx := t.Context()
+	db := newTestDB(t)
+	repo := NewRepository(db)
 
 	const telegramID int64 = 123456789
 	var wantID int64
@@ -64,7 +65,6 @@ func TestRepository_GetUserByTelegramID(t *testing.T) {
 		t.Fatalf("insert user: %v", err)
 	}
 
-	repo := NewRepository(db)
 	user, err := repo.GetUserByTelegramID(ctx, telegramID)
 	if err != nil {
 		t.Fatalf("get user: %v", err)
@@ -86,53 +86,42 @@ func TestRepository_GetUserByTelegramID(t *testing.T) {
 	}
 }
 
-func newTestUserPool(t *testing.T, ctx context.Context) *pgxpool.Pool {
+func newTestDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	// Keep the temporary users table available on a single connection.
-	db, err := postgres.Connect(ctx, testDatabaseURL(t)+"&pool_max_conns=1")
+	ctx := t.Context()
+
+	databaseURL := os.Getenv("USER_TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("set USER_TEST_DATABASE_URL to run the PostgreSQL test")
+	}
+	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
-		t.Fatalf("connect to postgres: %v", err)
+		t.Fatalf("parse postgres configuration: %v", err)
+	}
+	cfg.MaxConns = 1
+	db, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatalf("create postgres pool: %v", err)
 	}
 	t.Cleanup(db.Close)
 
-	for _, name := range []string{"000001_init_schema.up.sql", "000004_remove_user_xp_total.up.sql"} {
-		migration, err := os.ReadFile("../../postgres/migrations/" + name)
+	// Keep the migrated tables in this connection's temporary schema.
+	if _, err := db.Exec(ctx, "CREATE TEMP TABLE init_session (); SET search_path TO pg_temp"); err != nil {
+		t.Fatalf("initialize temporary schema: %v", err)
+	}
+	for _, name := range []string{
+		"000001_init_schema",
+		"000002_user_solved_questions",
+		"000003_remove_user_solved_questions",
+		"000004_remove_user_xp_total",
+	} {
+		sql, err := os.ReadFile("../../postgres/migrations/" + name + ".up.sql")
 		if err != nil {
-			t.Fatalf("read %s: %v", name, err)
+			t.Fatalf("read migration %s: %v", name, err)
 		}
-		sql := strings.Replace(string(migration), "CREATE TABLE users", "CREATE TEMP TABLE users", 1)
-		if _, err := db.Exec(ctx, sql); err != nil {
-			t.Fatalf("apply %s to test users table: %v", name, err)
+		if _, err := db.Exec(ctx, string(sql)); err != nil {
+			t.Fatalf("apply migration %s: %v", name, err)
 		}
 	}
 	return db
-}
-
-func testDatabaseURL(t *testing.T) string {
-	t.Helper()
-	if err := godotenv.Load("../../../../.env"); err != nil {
-		t.Fatalf("load env file: %v", err)
-	}
-	testUser := os.Getenv("TRAINING_TEST_POSTGRES_USER")
-	if testUser == "" {
-		testUser = "postgres"
-	}
-	t.Setenv("POSTGRES_USER", testUser)
-	testPassword := os.Getenv("TRAINING_TEST_POSTGRES_PASSWORD")
-	if testPassword == "" {
-		testPassword = "postgres"
-	}
-	t.Setenv("POSTGRES_PASSWORD", testPassword)
-	testPort := os.Getenv("TRAINING_TEST_POSTGRES_PORT")
-	if testPort == "" {
-		testPort = "5434"
-	}
-	t.Setenv("USER_POSTGRES_DB", os.Getenv("POSTGRES_DB_TEST"))
-	t.Setenv("USER_POSTGRES_HOST", os.Getenv("POSTGRES_HOST"))
-	t.Setenv("USER_POSTGRES_PORT", testPort)
-	databaseURL, err := postgres.DatabaseURL()
-	if err != nil {
-		t.Fatalf("read postgres configuration: %v", err)
-	}
-	return databaseURL
 }
